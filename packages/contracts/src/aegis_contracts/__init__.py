@@ -1,2 +1,6 @@
-from .events import IncidentEvent, IncidentSeverity
-from .incident_summary import IncidentSummary
+from aegis_contracts.events import IncidentEvent, IncidentSeverity
+from aegis_contracts.incident_summary import IncidentSummary
+from aegis_contracts.log_level import LogLevel
+from aegis_contracts.log_query import LogQuery
+from aegis_contracts.log_record import LogRecord
+from aegis_contracts.incident_log_evidence import IncidentLogEvidence
