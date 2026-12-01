@@ -4,3 +4,4 @@ from aegis_contracts.log_level import LogLevel
 from aegis_contracts.log_query import LogQuery
 from aegis_contracts.log_record import LogRecord
 from aegis_contracts.incident_log_evidence import IncidentLogEvidence
+from aegis_contracts.retrival_status import RetrivalStatus

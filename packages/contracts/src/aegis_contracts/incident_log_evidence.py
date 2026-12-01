@@ -8,11 +8,13 @@ from pydantic import (
     Field,
     computed_field,
     model_validator,
+    StringConstraints
 )
 
 from aegis_contracts.log_query import LogQuery
 from aegis_contracts.log_record import LogRecord
 from aegis_contracts.validators import normalize_to_utc
+from aegis_contracts.retrival_status import RetrivalStatus
 
 
 class IncidentLogEvidence(BaseModel):
@@ -35,6 +37,9 @@ class IncidentLogEvidence(BaseModel):
     is_truncated: Annotated[
         bool, Field(strict=True)
     ] | None = None
+
+    retrieval_status : RetrivalStatus = RetrivalStatus.COMPLETED
+    retrieval_error : Annotated[str ,StringConstraints(strip_whitespace=True,min_length=1)] | None= None
 
     @computed_field
     @property
@@ -132,5 +137,54 @@ class IncidentLogEvidence(BaseModel):
                 "Truncation status is inconsistent "
                 "with available and returned counts"
             )
+
+        return self
+
+    @model_validator(mode="after")
+    def validate_retrieval_status(self) -> Self:
+
+        if self.retrieval_status == RetrivalStatus.COMPLETED:
+
+            if self.retrieval_error is not None:
+                raise ValueError(
+                    "Completed retrieval must not contain a retrieval error"
+                )
+
+        else:
+
+            if self.retrieval_error is None:
+                raise ValueError(
+                    "Unsuccessful retrieval must contain a retrieval error"
+                )
+
+            if self.total_available_count is not None:
+                raise ValueError(
+                    "Total available count must be unknown "
+                    "for unsuccessful retrieval"
+                )
+
+            if self.retrieval_status == RetrivalStatus.PARTIAL:
+
+                if self.returned_count == 0:
+                    raise ValueError(
+                        "Partial retrieval must contain at least one record"
+                    )
+
+                if self.is_truncated is False:
+                    raise ValueError(
+                        "Partial retrieval cannot confirm absence of truncation"
+                    )
+
+            elif self.retrieval_status == RetrivalStatus.FAILED:
+
+                if self.returned_count != 0:
+                    raise ValueError(
+                        "Failed retrieval must not contain any records"
+                    )
+
+                if self.is_truncated is not None:
+                    raise ValueError(
+                        "Truncation status must be unknown for failed retrieval"
+                    )
 
         return self

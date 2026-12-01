@@ -9,6 +9,8 @@ from aegis_contracts import (
     LogQuery,
     LogRecord,
     LogLevel,
+    RetrivalStatus
+
 )
 
 
@@ -560,3 +562,221 @@ def test_evidence_serialization_round_trip(
     assert reconstructed.unverified_records[0].parsing_issues == [
         "missing_timestamp"
     ]
+
+@pytest.mark.parametrize(
+    "status, count, error, total, truncated",
+    [
+        (RetrivalStatus.COMPLETED, 2, None, 2, False),
+        (RetrivalStatus.COMPLETED, 0, None, 0, False),
+        (RetrivalStatus.PARTIAL, 2, "Timeout", None, None),
+        (RetrivalStatus.PARTIAL, 2, "Timeout", None, True),
+        (RetrivalStatus.FAILED, 0, "Connection failed", None, None),
+    ],
+    ids=[
+        "completed_with_records",
+        "completed_without_records",
+        "partial_unknown_truncation",
+        "partial_confirmed_truncation",
+        "failed_without_records",
+    ],
+)
+def test_valid_retrieval_status(
+    valid_evidence_data,
+    status,
+    count,
+    error,
+    total,
+    truncated,
+):
+    data = valid_evidence_data
+
+    if count == 0:
+        data["verified_records"] = []
+        data["unverified_records"] = []
+
+    data.update(
+        retrieval_status=status,
+        retrieval_error=error,
+        total_available_count=total,
+        is_truncated=truncated,
+    )
+
+    evidence = IncidentLogEvidence(**data)
+
+    assert evidence.retrieval_status is status
+    assert evidence.retrieval_error == error
+    assert evidence.returned_count == count
+    assert evidence.total_available_count == total
+    assert evidence.is_truncated is truncated
+
+@pytest.mark.parametrize(
+    "status, count, error, total, truncated, expected_error",
+    [
+        (
+            RetrivalStatus.COMPLETED,
+            2, "Timeout", 2, False,
+            "Completed retrieval must not contain a retrieval error",
+        ),
+        (
+            RetrivalStatus.PARTIAL,
+            2, None, None, None,
+            "Unsuccessful retrieval must contain a retrieval error",
+        ),
+        (
+            RetrivalStatus.PARTIAL,
+            0, "Timeout", None, None,
+            "Partial retrieval must contain at least one record",
+        ),
+        (
+            RetrivalStatus.PARTIAL,
+            2, "Timeout", 2, False,
+            "Total available count must be unknown",
+        ),
+        (
+            RetrivalStatus.PARTIAL,
+            2, "Timeout", None, False,
+            "Partial retrieval cannot confirm absence of truncation",
+        ),
+        (
+            RetrivalStatus.FAILED,
+            0, None, None, None,
+            "Unsuccessful retrieval must contain a retrieval error",
+        ),
+        (
+            RetrivalStatus.FAILED,
+            2, "Timeout", None, None,
+            "Failed retrieval must not contain any records",
+        ),
+        (
+            RetrivalStatus.FAILED,
+            0, "Timeout", 0, False,
+            "Total available count must be unknown",
+        ),
+        (
+            RetrivalStatus.FAILED,
+            0, "Timeout", None, True,
+            "Truncation status must be unknown",
+        ),
+        (
+            RetrivalStatus.FAILED,
+            0, "Timeout", None, False,
+            "Truncation status must be unknown",
+        ),
+        (
+            RetrivalStatus.FAILED,
+            0, "", None, None,
+            "at least 1 character",
+        ),
+        (
+            RetrivalStatus.FAILED,
+            0, "   ", None, None,
+            "at least 1 character",
+        ),
+    ],
+    ids=[
+        "completed_with_error",
+        "partial_missing_error",
+        "partial_without_records",
+        "partial_known_total",
+        "partial_false_truncation",
+        "failed_missing_error",
+        "failed_with_records",
+        "failed_known_total",
+        "failed_true_truncation",
+        "failed_false_truncation",
+        "empty_error",
+        "whitespace_error",
+    ],
+)
+def test_invalid_retrieval_status(
+    valid_evidence_data,
+    status,
+    count,
+    error,
+    total,
+    truncated,
+    expected_error,
+):
+    data = valid_evidence_data
+
+    if count == 0:
+        data["verified_records"] = []
+        data["unverified_records"] = []
+
+    data.update(
+        retrieval_status=status,
+        retrieval_error=error,
+        total_available_count=total,
+        is_truncated=truncated,
+    )
+
+    with pytest.raises(ValidationError, match=expected_error):
+        IncidentLogEvidence(**data)
+
+def test_default_retrieval_status(valid_evidence_data):
+
+    evidence = IncidentLogEvidence(**valid_evidence_data)
+
+    assert evidence.retrieval_status is RetrivalStatus.COMPLETED
+    assert isinstance(evidence.retrieval_status, RetrivalStatus)
+    assert evidence.retrieval_error is None
+
+def test_retrieval_error_normalization(valid_evidence_data):
+
+    data = valid_evidence_data
+
+    data.update(
+        retrieval_status=RetrivalStatus.PARTIAL,
+        retrieval_error="   Connection timeout   ",
+        total_available_count=None,
+        is_truncated=None,
+    )
+
+    evidence = IncidentLogEvidence(**data)
+
+    assert evidence.retrieval_error == "Connection timeout"
+
+@pytest.mark.parametrize(
+    "status, count, error, total, truncated",
+    [
+        (RetrivalStatus.COMPLETED, 2, None, 2, False),
+        (RetrivalStatus.PARTIAL, 2, "Timeout", None, None),
+        (RetrivalStatus.FAILED, 0, "Connection failed", None, None),
+    ],
+    ids=["completed", "partial", "failed"],
+)
+def test_retrieval_status_serialization_round_trip(
+    valid_evidence_data,
+    status,
+    count,
+    error,
+    total,
+    truncated,
+):
+    data = valid_evidence_data
+
+    if count == 0:
+        data["verified_records"] = []
+        data["unverified_records"] = []
+
+    data.update(
+        retrieval_status=status,
+        retrieval_error=error,
+        total_available_count=total,
+        is_truncated=truncated,
+    )
+
+    evidence = IncidentLogEvidence(**data)
+
+    serialized = evidence.model_dump_json()
+
+    restored = IncidentLogEvidence.model_validate_json(
+        serialized
+    )
+
+    assert restored == evidence
+    assert restored.retrieval_status is status
+    assert restored.retrieval_error == error
+    assert restored.returned_count == count
+    assert restored.total_available_count == total
+    assert restored.is_truncated is truncated
