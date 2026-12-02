@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID,uuid4
 from typing import Annotated, Self
 
 from pydantic import (
@@ -21,7 +21,7 @@ class IncidentLogEvidence(BaseModel):
 
     incident_id: UUID
     query: LogQuery
-
+    evidence_id: UUID = Field(default_factory=uuid4)
     verified_records: list[LogRecord]
     unverified_records: list[LogRecord]
 

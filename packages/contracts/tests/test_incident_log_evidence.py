@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID,uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -780,3 +780,43 @@ def test_retrieval_status_serialization_round_trip(
     assert restored.returned_count == count
     assert restored.total_available_count == total
     assert restored.is_truncated is truncated
+
+def test_evidence_id_generated_automatically(valid_evidence_data):
+    evidence = IncidentLogEvidence(**valid_evidence_data)
+
+    assert isinstance(evidence.evidence_id, UUID)
+    assert evidence.evidence_id.version == 4
+
+def test_evidence_ids_are_unique(valid_evidence_data):
+    first = IncidentLogEvidence(**valid_evidence_data)
+    second = IncidentLogEvidence(**valid_evidence_data)
+
+    assert first.incident_id == second.incident_id
+    assert first.evidence_id != second.evidence_id
+
+def test_explicit_evidence_id_is_preserved(valid_evidence_data):
+    evidence_id = uuid4()
+
+    evidence = IncidentLogEvidence(
+        **valid_evidence_data,
+        evidence_id=evidence_id,
+    )
+
+    assert evidence.evidence_id == evidence_id
+
+def test_invalid_evidence_id_is_rejected(valid_evidence_data):
+    with pytest.raises(ValidationError, match="evidence_id"):
+        IncidentLogEvidence(
+            **valid_evidence_data,
+            evidence_id="invalid-uuid",
+        )
+
+def test_evidence_id_survives_serialization(valid_evidence_data):
+    original = IncidentLogEvidence(**valid_evidence_data)
+
+    serialized = original.model_dump_json()
+
+    restored = IncidentLogEvidence.model_validate_json(serialized)
+
+    assert restored.evidence_id == original.evidence_id
+    assert restored == original
