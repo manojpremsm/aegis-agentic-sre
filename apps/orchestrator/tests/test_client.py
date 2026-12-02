@@ -202,3 +202,52 @@ def test_fetch_incident_events_rejects_invalid_event():
                 "http://investigator",
                 client,
             )
+
+from aegis_orchestrator import fetch_incident_evidence
+from aegis_contracts.incident_log_evidence import IncidentLogEvidence
+from json import JSONDecodeError
+
+
+def test_fetch_incident_evidence_returns_snapshots():
+    incident_id = uuid.uuid4()
+    snapshot = IncidentLogEvidence.model_validate({
+        "incident_id": str(incident_id),
+        "query": {"source": "payment-logs", "service": "payment-service",
+                  "start_time": "2026-11-25T09:00:00Z", "end_time": "2026-11-25T09:30:00Z"},
+        "verified_records": [], "unverified_records": [],
+        "retrieved_at": "2026-11-25T09:35:00Z",
+        "total_available_count": 0, "is_truncated": False,
+    })
+    second = snapshot.model_copy(update={"evidence_id": uuid.uuid4()})
+
+    def handler(request):
+        assert request.method == "GET"
+        assert str(request.url) == f"http://investigator/v1/incidents/{incident_id}/evidence"
+        return httpx.Response(200, json=[s.model_dump(mode="json") for s in (snapshot, second)])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert fetch_incident_evidence(incident_id, "http://investigator", client) == [snapshot, second]
+
+
+def test_fetch_incident_evidence_empty():
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[]))) as client:
+        assert fetch_incident_evidence(uuid.uuid4(), "http://investigator", client) == []
+
+
+@pytest.mark.parametrize("payload", [{}, None, [{}]])
+def test_fetch_incident_evidence_rejects_invalid_payload(payload):
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"null") if payload is None else httpx.Response(200, json=payload))) as client:
+        with pytest.raises(ValidationError):
+            fetch_incident_evidence(uuid.uuid4(), "http://investigator", client)
+
+
+def test_fetch_incident_evidence_http_failure():
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            fetch_incident_evidence(uuid.uuid4(), "http://investigator", client)
+
+
+def test_fetch_incident_evidence_invalid_json():
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"not json"))) as client:
+        with pytest.raises(JSONDecodeError):
+            fetch_incident_evidence(uuid.uuid4(), "http://investigator", client)
