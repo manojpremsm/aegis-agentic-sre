@@ -1,0 +1,12 @@
+log_sources:
+  payment-logs:
+    type: local_file
+    file_path: "../logs/payment.log"
+    service: payment-service
+    parser: plain_text
+
+  authentication-logs:
+    type: local_file
+    file_path: "../logs/auth.json"
+    service: authentication-service
+    parser: json
